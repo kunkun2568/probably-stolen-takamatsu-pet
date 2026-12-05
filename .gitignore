@@ -1,0 +1,8 @@
+**/bin/
+**/obj/
+dist/
+evidence/
+assets/Sounds/voice/
+*.pdb
+__pycache__/
+src/GamePath.props

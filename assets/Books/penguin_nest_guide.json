@@ -1,0 +1,60 @@
+{
+  "id": "penguin_nest_guide",
+  "title": "企鹅窝说明",
+  "background": "notebook_manual",
+  "width": 628,
+  "height": 804,
+  "designWidth": 314,
+  "designHeight": 402,
+  "chrome": [
+    { "type": "button", "id": "close", "action": "close", "x": 297, "y": 2.5, "w": 14, "h": 15 },
+    { "type": "button", "id": "zoom", "action": "zoom", "x": 273.5, "y": 3.5, "w": 14, "h": 15 },
+    { "type": "button", "id": "flip_left", "action": "flip_left", "x": 124, "y": 380, "w": 16, "h": 16 },
+    { "type": "button", "id": "flip_right", "action": "flip_right", "x": 176, "y": 380.5, "w": 14, "h": 15 },
+    { "type": "text", "id": "page_indicator", "action": "page_indicator", "style": "page_number", "align": "center", "valign": "middle", "wrap": false, "x": 140.5, "y": 374, "w": 33, "h": 25 }
+  ],
+  "templates": [
+    {
+      "id": "tutorial_page",
+      "elements": [
+        { "type": "text", "id": "title", "slot": "title", "text": "Title", "style": "title", "align": "center", "wrap": false, "x": 18, "y": 18, "w": 278, "h": 22 },
+        { "type": "flow", "id": "body_flow", "x": 22, "y": 48, "w": 270, "h": 300, "spacing": 4 },
+        { "type": "text", "id": "body", "slot": "body", "flow": "body_flow", "text": "Body text.", "style": "body", "autoHeight": true, "w": 0, "h": 0 }
+      ]
+    }
+  ],
+  "pages": [
+    {
+      "name": "基本操作",
+      "template": "tutorial_page",
+      "slots": {
+        "title": "先认识这个窝",
+        "body": "这是一个企鹅窝，里面有占 2×3 格的企鹅居民、40 格食物栏和这本书。\n\n双击打开，右键窝或居民切换外出和休息。外出时企鹅在店铺桌面活动，窝内显示“外出”剪影；关闭窗口不会让它消失。\n\n桌面企鹅可以拖动，拖回自己的窝就休息，不会被其他物品栏接收。\n\n第一次它自己会来。以后高松灯会卖食物；没有窝时，也会卖窝。拨打 7288 并选择“现在过来一趟”，可以立即叫商人到店。"
+      }
+    },
+    {
+      "name": "喂食",
+      "template": "tutorial_page",
+      "slots": {
+        "title": "记得喂饭",
+        "body": "把合格的食物放进食物格。每天消耗 350 卡路里，低于 75% 时会自动吃一个单位。\n\n不进食约三天耗尽，并回窝睡觉；右键可强制唤醒。\n\n窝放在背包里也照常结算，只是企鹅不会跑出来。\n\n化学品、药品、罐头和垃圾不会收。它不会饿死。"
+      }
+    },
+    {
+      "name": "检查",
+      "template": "tutorial_page",
+      "slots": {
+        "title": "它会帮你看货",
+        "body": "悬停窝内的企鹅居民，可以查看原版动物属性。\n\n开启基因扫描仪后，再看居民就能看到基因；扫描仪不用对准外部动画。\n\n客人带货、每日桌面和你主动用放大镜时，企鹅会帮助鉴定。\n\n它只提醒真假、异常和价格，不替你成交或对质。"
+      }
+    },
+    {
+      "name": "丢失与卸载",
+      "template": "tutorial_page",
+      "slots": {
+        "title": "如果它不见了",
+        "body": "窝不见了，它也会跟着不见。高松灯那里可以重新补购。\n\n右键停用只是让它休息，不会删除窝和食物。\n\n窝、居民和说明书使用原版代理物。停用或删除模组后，它们会变回普通原版物品，企鹅功能暂停。\n\n重新安装后，带企鹅标签的代理物会恢复功能，不需要卸载准备。\n\n—— 一只会看货的企鹅"
+      }
+    }
+  ]
+}

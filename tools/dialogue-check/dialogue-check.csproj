@@ -1,0 +1,27 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <Import Project="../../src/GamePath.props" Condition="Exists('../../src/GamePath.props')" />
+  <PropertyGroup>
+    <ProbablyStolenDir Condition="'$(ProbablyStolenDir)' == '' and '$(PS_GAME_DIR)' != ''">$(PS_GAME_DIR)</ProbablyStolenDir>
+    <ProbablyStolenDir Condition="'$(ProbablyStolenDir)' == ''">$(MSBuildThisFileDirectory)..\..\..\Probably Stolen</ProbablyStolenDir>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0</TargetFramework>
+    <Nullable>disable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <AssemblyName>dialogue-check</AssemblyName>
+    <RootNamespace>DialogueCheck</RootNamespace>
+  </PropertyGroup>
+  <ItemGroup>
+    <!-- The mod's real composer and text library, compiled unmodified. -->
+    <Compile Include="../../src/DialogueComposer.cs" Link="DialogueComposer.cs" />
+    <Compile Include="../../src/TextLibrary.cs" Link="TextLibrary.cs" />
+    <Compile Include="../../src/HungerMath.cs" Link="HungerMath.cs" />
+  </ItemGroup>
+  <ItemGroup>
+    <Reference Include="Newtonsoft.Json">
+      <HintPath>$(ProbablyStolenDir)\Probably Stolen_Data\Managed\Newtonsoft.Json.dll</HintPath>
+    </Reference>
+    <Reference Include="UnityEngine.CoreModule">
+      <HintPath>$(ProbablyStolenDir)\Probably Stolen_Data\Managed\UnityEngine.CoreModule.dll</HintPath>
+    </Reference>
+  </ItemGroup>
+</Project>

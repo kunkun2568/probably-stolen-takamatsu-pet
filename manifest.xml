@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Manifest>
+  <ID>takamatsu_pet</ID>
+  <Name>高松灯企鹅桌宠</Name>
+  <Author>TakamatsuPet</Author>
+  <ModVersion>0.19.2</ModVersion>
+  <Description>店铺桌面企鹅：八方向走路、漫游、点击拖动、回窝；鉴定商品并标红、指物；有窝、食物栏、卡路里循环、收养、商人和语音。普通顾客流程不变；改造体顾客进门先警告，再鉴定。使用游戏原生 ModLoader。</Description>
+  <GameVersions />
+  <Prerequisites />
+  <Assemblies>
+    <Assembly>TakamatsuPet.dll</Assembly>
+  </Assemblies>
+  <Capabilities>
+    <Capability>files</Capability>
+  </Capabilities>
+</Manifest>
