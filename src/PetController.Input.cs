@@ -21,7 +21,7 @@ namespace TakamatsuPet
             returningToDesk = false;
             currentWaypoint = -1;
             dragMouseStart = screenPoint;
-            dragStartPosition = desktopPosition;
+            dragStartPosition = rect.anchoredPosition;   // mid-travel the saved desk position is stale
             dragDistance = 0f;
             target = null;
             highlight.Hide();
@@ -31,6 +31,10 @@ namespace TakamatsuPet
 
         private void CheckCustomerArrival()
         {
+            if (Traveling)
+            {
+                return;          // finish the drop / climb before any new report starts
+            }
             StoreClientInstance current = PlayerStore.Instance.currentClientInstance;
             if (!ReferenceEquals(current, observedCustomer))
             {
@@ -103,6 +107,12 @@ namespace TakamatsuPet
             return RectTransformUtility.RectangleContainsScreenPoint(targetRect, screenPoint, camera);
         }
 
+        private bool ContainsPetScreenPoint(Vector2 screenPoint)
+        {
+            return rect != null && rect.gameObject.activeInHierarchy
+                && RectTransformUtility.RectangleContainsScreenPoint(rect, screenPoint, null);
+        }
+
         private IEnumerable<GameItem> CurrentCounterItems()
         {
             return EmporiumEntry.Instance.GetCountersItems().Where(i => i != null);
@@ -114,10 +124,18 @@ namespace TakamatsuPet
             {
                 return;
             }
-            Canvas canvas = canvasRect.GetComponent<Canvas>();
+            Canvas canvas = ownerCanvas;
             float scale = canvas != null && canvas.scaleFactor > 0f ? canvas.scaleFactor : 1f;
             Vector2 delta = (screenPoint - dragMouseStart) / scale;
             dragDistance = Mathf.Max(dragDistance, delta.magnitude);
+            if (Traveling)
+            {
+                if (dragDistance <= 6f)
+                {
+                    return;              // it is just a click: let the fall/climb continue
+                }
+                CancelTravel();          // real drag takes over from the current point
+            }
             desktopPosition = ClampScreenPosition(dragStartPosition + delta);
             rect.anchoredPosition = desktopPosition;
         }
@@ -139,16 +157,14 @@ namespace TakamatsuPet
                 RestInNest("dropped into nest");
                 return;
             }
-            Vector2 nearest = ClampDesktopPosition(desktopPosition);
-            if ((nearest - desktopPosition).sqrMagnitude > 1f)
+            if (TryGetDesktopBounds(out Vector2 min, out Vector2 max)
+                && (desktopPosition.x < min.x || desktopPosition.x > max.x
+                    || desktopPosition.y < min.y || desktopPosition.y > max.y))
             {
-                wanderDestination = nearest;
-                wandering = true;
-                returningToDesk = true;
-                ModEntry.LogInfo($"Pet returning to desktop: from {desktopPosition} to {nearest}");
+                BeginDropFall();
                 return;
             }
-            desktopPosition = nearest;
+            desktopPosition = ClampDesktopPosition(desktopPosition);
             rect.anchoredPosition = desktopPosition;
             nextWanderTime = Time.unscaledTime + 4f;
             SaveDesktopPosition();
@@ -158,7 +174,7 @@ namespace TakamatsuPet
         private void HandleDesktopInput()
         {
             Vector2 mouse = Input.mousePosition;
-            if (!dragging && Input.GetMouseButtonDown(0) && ContainsScreenPoint(rect, mouse))
+            if (!dragging && Input.GetMouseButtonDown(0) && ContainsPetScreenPoint(mouse))
             {
                 BeginDrag(mouse);
             }

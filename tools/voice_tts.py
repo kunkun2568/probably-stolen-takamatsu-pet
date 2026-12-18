@@ -109,6 +109,13 @@ def fragments(text):
     parts = [part.strip() for part in PLACEHOLDER.split(text) if part.strip()]
     if "{" in text and text.rstrip().endswith("。"):
         parts += [part.strip() for part in PLACEHOLDER.split(text.rstrip()[:-1] + "，") if part.strip()]
+    # Splitting a template on its placeholders can leave a bare "。"/"，"/"：" as a
+    # fragment (price templates punctuate after a placeholder). Never synthesize punctuation:
+    # the voice planner already turns it into a pause; a clip for "。" would literally be
+    # spoken at the end of a bubble. A pool entry that is itself "……" stays, because it is
+    # the intended utterance there.
+    if len(parts) > 1:
+        parts = [part for part in parts if any(ch not in "，。、：；！？…" for ch in part)]
     return parts
 
 

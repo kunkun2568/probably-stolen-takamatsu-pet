@@ -41,10 +41,31 @@ namespace TakamatsuPet
             PlayAction(wakeFrames, 0.5f);
         }
 
+        private static Sprite BlinkOr(Sprite open, Sprite blink)
+        {
+            return Mathf.Repeat(Time.unscaledTime, 3.6f) > 3.42f ? blink : open;
+        }
+
         private void UpdateSprite(bool walking, bool talking, bool pointing)
         {
             Sprite next;
-            if (cheerUntil > Time.unscaledTime && !dragging)
+            if (IsFalling && !dragging)
+            {
+                next = ((int)(Time.unscaledTime * 7f) & 1) == 0 ? spriteFall : spriteFall2;
+            }
+            else if (travel == TravelMode.Climbing)
+            {
+                next = ((int)(Time.unscaledTime * 5f) & 1) == 0 ? spriteClimb : spriteClimb2;
+            }
+            else if (travel == TravelMode.ToDeskInterior)
+            {
+                next = spriteMantle;
+            }
+            else if (!dragging && Time.unscaledTime < landSquashUntil)
+            {
+                next = spriteLand;
+            }
+            else if (cheerUntil > Time.unscaledTime && !dragging)
             {
                 next = spriteCheer;
             }
@@ -69,7 +90,31 @@ namespace TakamatsuPet
             {
                 int sector = (int)facing;
                 Sprite[] cycle = walks[sector];
-                next = walking ? cycle[(int)walkCyclePos % cycle.Length] : stands[sector];
+                if (walking)
+                {
+                    next = cycle[(int)walkCyclePos % cycle.Length];
+                }
+                else if (Time.unscaledTime < stopTailUntil)
+                {
+                    // The very frame that ended the walk is the first frame of the idle.
+                    next = walks[tailSector][tailFrame];
+                }
+                else if (idleSeconds >= 3f)
+                {
+                    next = sitVariant == 0 ? BlinkOr(spriteSit, spriteSitBlink) : BlinkOr(spriteSitB, spriteSitBBlink);
+                }
+                else if (sector == (int)Facing.Left)
+                {
+                    next = BlinkOr(spriteIdleLeft, spriteIdleLeftBlink);
+                }
+                else if (sector == (int)Facing.Right)
+                {
+                    next = BlinkOr(spriteIdleRight, spriteIdleRightBlink);
+                }
+                else
+                {
+                    next = stands[(int)Facing.Down];
+                }
             }
             if (image.sprite != next)
             {

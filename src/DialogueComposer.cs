@@ -156,12 +156,14 @@ namespace TakamatsuPet
                 name = "这件物品";
             }
             int weight = HungerMath.ProfanityWeight(mood);
-            string verdictText = VerdictSentence(verdict, issue, verdictPool);
+            // A meme is itself a complete 鉴定句 ("义眼丁真，鉴定为：……"). Using it as the
+            // verdict instead of adding it to the fixed "一眼丁真，鉴定为：……" sentence avoids
+            // repeating the signature twice in one bubble: 食品券：义眼丁真，鉴定为：……。
             string meme = TryMeme(memePool, verdict, weight);
+            string verdictText = meme ?? VerdictSentence(verdict, issue, verdictPool);
             string fact = name + "：" + verdictText;
             var inserts = new List<string>();
             AddInsert(inserts, EntryLead(verdict, weight));
-            AddInsert(inserts, meme);
             AddInsert(inserts, EntryMiddle(verdict, weight));
             AddInsert(inserts, EntryTail(verdict, weight));
             AddInsert(inserts, SwearInsert(verdict, weight));
@@ -678,5 +680,12 @@ namespace TakamatsuPet
             }
             return text;
         }
+
+        // One random line from a named pool, for state lines that are not part of a report.
+        internal static string PickLine(string poolName)
+        {
+            return new DialogueComposer().Pick(poolName);
+        }
+
     }
 }

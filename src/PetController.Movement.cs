@@ -127,42 +127,265 @@ namespace TakamatsuPet
             return (Facing)(((sector % 8) + 8) % 8);
         }
 
+        // Smart desk bounds: the store phone marks the desktop's top-left corner and the green
+        // summon/dismiss button marks its bottom-right corner. These are game UI objects, so
+        // their RectTransforms are resolution independent (no screenshot pixel constants).
+        private bool TryGetAnchorDeskArea(out float minX, out float minY, out float maxX, out float maxY)
+        {
+            minX = minY = maxX = maxY = 0f;
+            if (anchorPhone == null && Time.unscaledTime >= nextPhoneProbeTime)
+            {
+                nextPhoneProbeTime = Time.unscaledTime + 1f;
+                TooltipInterface[] tips = UnityEngine.Object.FindObjectsOfType<TooltipInterface>();
+                int n = 0;
+                string sample = "";
+                foreach (TooltipInterface t in tips)
+                {
+                    if (t == null || !t.gameObject.activeInHierarchy) continue;
+                    string tip = null;
+                    try { tip = t.GetTooltip(); } catch { }
+                    if (string.IsNullOrEmpty(tip)) continue;
+                    n++;
+                    if (n <= 12) sample += "[" + t.gameObject.name + "]" + tip + " ";
+                    if (tip.Contains("电话") || tip.ToLowerInvariant().Contains("phone"))
+                    {
+                        anchorPhone = t;
+                        break;
+                    }
+                }
+                if (!tooltipProbeLogged)
+                {
+                    tooltipProbeLogged = true;
+                    ModEntry.LogInfo($"Desktop anchor probe: {tips.Length} TooltipInterface; texts={n}; sample={sample}; phone={(anchorPhone == null ? "none" : anchorPhone.gameObject.name)}");
+                }
+                if (anchorPhone == null)
+                {
+                    // The phone is not a TooltipInterface. Look at the StorePhoneObject's own
+                    // active raycast Graphics and choose the largest small graphic (the desk phone).
+                    StorePhoneObject root = UnityEngine.Object.FindObjectOfType<StorePhoneObject>();
+                    if (root != null)
+                    {
+                        float fullArea = canvasRect.rect.width * canvasRect.rect.height;
+                        Graphic best = null; float bestArea = 0f; string cand = "";
+                        foreach (Graphic g in root.GetComponentsInChildren<Graphic>(false))
+                        {
+                            if (g == null || !g.raycastTarget || !g.isActiveAndEnabled) continue;
+                            if (!TryGetTransformCanvasBounds(g.rectTransform, out Vector2 gl, out Vector2 gh)) continue;
+                            float gw = gh.x - gl.x, gh2 = gh.y - gl.y; if (gw < 8f || gh2 < 8f) continue;
+                            float ga = gw * gh2;
+                            cand += " " + g.gameObject.name + "(" + Mathf.RoundToInt(ga) + ")";
+                            if (ga > fullArea * 0.25f) continue;
+                            if (ga > bestArea) { bestArea = ga; best = g; }
+                        }
+                        if (best != null)
+                        {
+                            anchorPhone = best;
+                            ModEntry.LogInfo("Desktop phone graphic fallback: " + best.gameObject.name + " area=" + Mathf.RoundToInt(bestArea) + "; candidates:" + cand);
+                        }
+                        else ModEntry.LogInfo("Desktop phone graphic fallback: none; candidates:" + cand);
+                    }
+                }
+            }
+            if (anchorDismiss == null) anchorDismiss = UnityEngine.Object.FindObjectOfType<StoreDismissButton>();
+            if (anchorPhone == null || anchorDismiss == null) return false;
+            if (anchorPhone == null) return false;
+            if (!TryGetTransformCanvasBounds(anchorPhone.transform, out Vector2 pMin, out Vector2 pMax)) return false;
+            if (!TryGetTransformCanvasBounds(anchorDismiss.transform, out Vector2 bMin, out Vector2 bMax)) return false;
+            minX = pMin.x;
+            maxY = pMax.y;
+            maxX = bMax.x;
+            minY = bMin.y;
+            if (!anchorBoundsLogged)
+            {
+                anchorBoundsLogged = true;
+                ModEntry.LogInfo($"Desktop anchors: phone [{anchorPhone.gameObject.name}] {pMin}->{pMax}; dismiss button [{anchorDismiss.gameObject.name}] {bMin}->{bMax}; desk {minX},{minY}->{maxX},{maxY}");
+            }
+            return minX < maxX - 20f && minY < maxY - 20f;
+        }
+
+        private bool TryGetTransformCanvasBounds(Transform t, out Vector2 lo, out Vector2 hi)
+        {
+            lo = hi = Vector2.zero;
+            RectTransform rt = t as RectTransform;
+            if (rt != null && TryGetCanvasBounds(rt, out lo, out hi)) return true;
+            Renderer renderer = t.GetComponentInChildren<Renderer>();
+            if (renderer == null) return false;
+            Bounds b = renderer.bounds;
+            Camera cam = Camera.main;
+            Vector3[] cs = { new Vector3(b.min.x,b.min.y,b.center.z), new Vector3(b.max.x,b.max.y,b.center.z), new Vector3(b.min.x,b.max.y,b.center.z), new Vector3(b.max.x,b.min.y,b.center.z) };
+            float sx0=float.MaxValue, sy0=float.MaxValue, sx1=float.MinValue, sy1=float.MinValue;
+            foreach (Vector3 c in cs)
+            {
+                Vector3 sp = cam != null ? cam.WorldToScreenPoint(c) : c;
+                sx0=Mathf.Min(sx0,sp.x); sx1=Mathf.Max(sx1,sp.x); sy0=Mathf.Min(sy0,sp.y); sy1=Mathf.Max(sy1,sp.y);
+            }
+            Vector2 anchorOrigin = new Vector2(canvasRect.rect.width * 0.5f, -canvasRect.rect.height * 0.5f);
+            float ax0=float.MaxValue, ay0=float.MaxValue, ax1=float.MinValue, ay1=float.MinValue;
+            for (int i=0;i<4;i++)
+            {
+                Vector2 sp = new Vector2(i==0||i==2?sx0:sx1, i<2?sy0:sy1);
+                if (!RectTransformUtility.ScreenPointToLocalPointInRectangle(canvasRect, sp, null, out Vector2 local)) return false;
+                Vector2 q = local - anchorOrigin;
+                ax0=Mathf.Min(ax0,q.x); ax1=Mathf.Max(ax1,q.x); ay0=Mathf.Min(ay0,q.y); ay1=Mathf.Max(ay1,q.y);
+            }
+            lo = new Vector2(ax0,ay0); hi = new Vector2(ax1,ay1);
+            return true;
+        }
+        private static readonly Vector2[] EmptyZones = new Vector2[0];
+
+        private bool RebuildDesktopZones()
+        {
+            EmporiumEntry entry = EmporiumEntry.Instance;
+            if (entry == null) return false;
+            List<Vector2> zmins = new List<Vector2>();
+            List<Vector2> zmaxs = new List<Vector2>();
+
+            // Prefer the phone top-left / green dismiss-button bottom-right anchor box for the
+            // big desk. Only if the phone tooltip cannot be found do we use the old verified
+            // front/back counter union. The window showcase is always a separate rectangle.
+            bool anchored = false;   // 最终决定：不再用锚点，范围回到 0.22/0.23.1 的旧 front/back 值
+            bool any = false;
+            float minX = float.MaxValue, minY = float.MaxValue, maxX = float.MinValue, maxY = float.MinValue;
+            if (entry.backInvWindow != null) AccumulateCounterArea(entry.backInvWindow.rectTransform, ref any, ref minX, ref minY, ref maxX, ref maxY);
+            if (entry.backInvinvElement != null && entry.backInvinvElement.inner != null) AccumulateCounterArea(entry.backInvinvElement.inner.rectTransform, ref any, ref minX, ref minY, ref maxX, ref maxY);
+            if (entry.frontInvWindow != null) AccumulateCounterArea(entry.frontInvWindow.rectTransform, ref any, ref minX, ref minY, ref maxX, ref maxY);
+            if (entry.frontInvinvElement != null && entry.frontInvinvElement.inner != null) AccumulateCounterArea(entry.frontInvinvElement.inner.rectTransform, ref any, ref minX, ref minY, ref maxX, ref maxY);
+            if (any) AddZone(zmins, zmaxs, minX, minY, maxX, maxY);
+
+            // The inner tabletop seen through the shop window is a separate rectangle. It sits
+            // above/behind the outer counter; do NOT union it with the front/back counter box
+            // (that turned both desks into one huge rectangle that covered the background).
+            if (anchored && entry.showcaseElement != null && entry.showcaseElement.inner != null
+                && TryGetCanvasBounds(entry.showcaseElement.inner.rectTransform, out Vector2 sMin, out Vector2 sMax))
+            {
+                AddZone(zmins, zmaxs, sMin.x, sMin.y, sMax.x, sMax.y);
+            }
+
+            if (zmins.Count == 0) return false;
+            bool changed = zmins.Count != desktopZonesMin.Length;
+            if (!changed)
+            {
+                for (int i = 0; i < zmins.Count; i++)
+                    if ((desktopZonesMin[i] - zmins[i]).sqrMagnitude > 1f || (desktopZonesMax[i] - zmaxs[i]).sqrMagnitude > 1f) { changed = true; break; }
+            }
+            if (changed)
+            {
+                desktopZonesMin = zmins.ToArray();
+                desktopZonesMax = zmaxs.ToArray();
+                desktopZoneIndex = -1;
+                desktopWaypoints = null;
+                currentWaypoint = -1;
+                string desc = "";
+                for (int i = 0; i < zmins.Count; i++) desc += $"[{i}] {zmins[i]}..{zmaxs[i]} ";
+                ModEntry.LogInfo("Desktop zones: " + desc);
+            }
+            return true;
+        }
+
+        private static void AddZone(List<Vector2> zmins, List<Vector2> zmaxs, float minX, float minY, float maxX, float maxY)
+        {
+            const float margin = 20f;
+            Vector2 lo = new Vector2(minX + margin, minY + margin);
+            Vector2 hi = new Vector2(maxX - margin, maxY - margin);
+            if (lo.x > hi.x || lo.y > hi.y) return;
+            for (int i = 0; i < zmins.Count; i++)
+            {
+                if ((zmins[i] - lo).sqrMagnitude < 1f && (zmaxs[i] - hi).sqrMagnitude < 1f) return;
+            }
+            zmins.Add(lo); zmaxs.Add(hi);
+        }
+
+        private int ChooseDesktopZone(Vector2 pos)
+        {
+            int n = desktopZonesMin.Length;
+            if (n <= 1) return 0;
+            for (int i = 0; i < n; i++)
+            {
+                if (pos.x >= desktopZonesMin[i].x && pos.x <= desktopZonesMax[i].x
+                    && pos.y >= desktopZonesMin[i].y && pos.y <= desktopZonesMax[i].y) return i;
+            }
+            int best = 0; float bestD = float.MaxValue;
+            for (int i = 0; i < n; i++)
+            {
+                float cx = Mathf.Clamp(pos.x, desktopZonesMin[i].x, desktopZonesMax[i].x);
+                float cy = Mathf.Clamp(pos.y, desktopZonesMin[i].y, desktopZonesMax[i].y);
+                float d = (new Vector2(cx, cy) - pos).sqrMagnitude;
+                if (d < bestD) { bestD = d; best = i; }
+            }
+            return best;
+        }
+
         private bool TryGetDesktopBounds(out Vector2 min, out Vector2 max)
         {
             min = Vector2.zero;
             max = Vector2.zero;
-            RectTransform area = null;
-            if (EmporiumEntry.Instance != null)
+            if (EmporiumEntry.Instance != null && RebuildDesktopZones())
             {
-                if (EmporiumEntry.Instance.invElement != null)
+                int chosen = ChooseDesktopZone(rect.anchoredPosition);
+                if (desktopZoneIndex != chosen || !hasDesktopBounds)
                 {
-                    area = EmporiumEntry.Instance.invElement.rectTransform;
-                    if (area == null && EmporiumEntry.Instance.invElement.inner != null)
-                    {
-                        area = EmporiumEntry.Instance.invElement.inner.rectTransform;
-                    }
+                    desktopZoneIndex = chosen;
+                    desktopMin = desktopZonesMin[chosen];
+                    desktopMax = desktopZonesMax[chosen];
+                    desktopWaypoints = null;
+                    currentWaypoint = -1;
+                    hasDesktopBounds = true;
+                    ModEntry.LogInfo($"Desktop current zone {chosen}/{desktopZonesMin.Length}: {desktopMin} -> {desktopMax}");
                 }
-                if (area == null && EmporiumEntry.Instance.invWindow != null)
-                {
-                    area = EmporiumEntry.Instance.invWindow.rectTransform;
-                }
+                min = desktopMin; max = desktopMax;
+                return true;
             }
-            if (area == null)
+            if (hasDesktopBounds)
             {
-                if (hasDesktopBounds)
-                {
-                    min = desktopMin;
-                    max = desktopMax;
-                    return true;
-                }
-                if (!desktopFailureLogged)
-                {
-                    desktopFailureLogged = true;
-                    ModEntry.LogInfo("Desktop bounds unavailable: all inventory rects are null.");
-                }
-                return UseFallbackDesktopBounds(out min, out max);
+                min = desktopMin; max = desktopMax;
+                return true;
             }
-            Vector3[] corners = new Vector3[4];
+            if (!desktopFailureLogged)
+            {
+                desktopFailureLogged = true;
+                ModEntry.LogInfo("Desktop counter bounds unavailable; using normalized fallback.");
+            }
+            return UseFallbackDesktopBounds(out min, out max);
+        }
+
+        private bool TryFindLandingY(float x, float prevY, float nextY, out float landingY)
+        {
+            landingY = float.MinValue;
+            if (!RebuildDesktopZones()) return false;
+            for (int i = 0; i < desktopZonesMin.Length; i++)
+            {
+                Vector2 lo = desktopZonesMin[i], hi = desktopZonesMax[i];
+                if (x >= lo.x && x <= hi.x && prevY >= hi.y && nextY <= hi.y && hi.y > landingY)
+                    landingY = hi.y;
+            }
+            return landingY > float.MinValue;
+        }
+
+        private void AccumulateCounterArea(RectTransform area, ref bool any, ref float minX, ref float minY, ref float maxX, ref float maxY)
+        {
+            if (!TryGetCanvasBounds(area, out Vector2 areaMin, out Vector2 areaMax))
+            {
+                return;
+            }
+            minX = Mathf.Min(minX, areaMin.x);
+            minY = Mathf.Min(minY, areaMin.y);
+            maxX = Mathf.Max(maxX, areaMax.x);
+            maxY = Mathf.Max(maxY, areaMax.y);
+            any = true;
+        }
+
+        // RectTransform corners in the coordinate space of the pet's own canvas, measured from
+        // the bottom-right corner (the pet's anchor). Getting this from screen points is the
+        // same idea as before; the direct inverse transform is a second way in when the
+        // utility call says the point is outside a rect (it can still be a perfectly good point).
+        private bool TryGetCanvasBounds(RectTransform area, out Vector2 areaMin, out Vector2 areaMax)
+        {
+            areaMin = Vector2.zero;
+            areaMax = Vector2.zero;
+            if (area == null || !area.gameObject.activeInHierarchy)
+            {
+                return false;
+            }
             area.GetWorldCorners(corners);
             Canvas areaCanvas = area.GetComponentInParent<Canvas>();
             Camera camera = null;
@@ -171,52 +394,32 @@ namespace TakamatsuPet
                 camera = areaCanvas.worldCamera != null ? areaCanvas.worldCamera : Camera.main;
             }
             Vector2 anchorOrigin = new Vector2(canvasRect.rect.width * 0.5f, -canvasRect.rect.height * 0.5f);
-            float minX = float.MaxValue;
-            float minY = float.MaxValue;
-            float maxX = float.MinValue;
-            float maxY = float.MinValue;
+            float minX = float.MaxValue, minY = float.MaxValue;
+            float maxX = float.MinValue, maxY = float.MinValue;
             foreach (Vector3 corner in corners)
             {
                 Vector2 screen = RectTransformUtility.WorldToScreenPoint(camera, corner);
                 if (!RectTransformUtility.ScreenPointToLocalPointInRectangle(canvasRect, screen, null, out Vector2 local))
                 {
-                    local = canvasRect.InverseTransformPoint(screen);
+                    local = canvasRect.InverseTransformPoint(corner);
                 }
                 Vector2 point = local - anchorOrigin;
                 if (float.IsNaN(point.x) || float.IsNaN(point.y) || float.IsInfinity(point.x) || float.IsInfinity(point.y))
                 {
-                    if (!desktopFailureLogged)
-                    {
-                        desktopFailureLogged = true;
-                        ModEntry.LogInfo("Desktop bounds conversion produced an invalid coordinate.");
-                    }
-                    return UseFallbackDesktopBounds(out min, out max);
+                    return false;
                 }
                 minX = Mathf.Min(minX, point.x);
                 minY = Mathf.Min(minY, point.y);
                 maxX = Mathf.Max(maxX, point.x);
                 maxY = Mathf.Max(maxY, point.y);
             }
-            min = new Vector2(minX + 80f, minY + 80f);
-            max = new Vector2(maxX - 80f, maxY - 80f);
-            if (min.x <= max.x && min.y <= max.y)
+            if (maxX - minX < 2f || maxY - minY < 2f)
             {
-                if (!hasDesktopBounds)
-                {
-                    ModEntry.LogInfo($"Desktop bounds acquired: {min} -> {max}");
-                }
-                desktopMin = min;
-                desktopMax = max;
-                hasDesktopBounds = true;
-                return true;
+                return false;
             }
-            if (hasDesktopBounds)
-            {
-                min = desktopMin;
-                max = desktopMax;
-                return true;
-            }
-            return UseFallbackDesktopBounds(out min, out max);
+            areaMin = new Vector2(minX, minY);
+            areaMax = new Vector2(maxX, maxY);
+            return true;
         }
 
         private bool TryGetStandingSpot(out Vector2 spot)
@@ -272,8 +475,8 @@ namespace TakamatsuPet
             {
                 walkCyclePos = 0f;
             }
-            body.localRotation = Quaternion.identity;
             float breath = walking ? 1f : 1f + Mathf.Sin(Time.unscaledTime * 2.4f) * 0.012f;
+            body.localRotation = Quaternion.identity;   // no fake rocking/squashing: real frames only
             body.localScale = new Vector3(1f, breath, 1f);
             body.anchoredPosition = Vector2.zero;
         }
@@ -303,7 +506,10 @@ namespace TakamatsuPet
                 }
                 wandering = false;
                 desktopPosition = wanderDestination;
-                nextWanderTime = Time.unscaledTime + 1.5f + (float)wanderRandom.NextDouble() * 1.5f;
+                // Every so often rest a little longer so the seated idle pose can show.
+                nextWanderTime = Time.unscaledTime + (wanderRandom.NextDouble() < 0.25
+                    ? 6f + (float)wanderRandom.NextDouble() * 2f
+                    : 1.5f + (float)wanderRandom.NextDouble() * 1.5f);
                 return;
             }
             if (Time.unscaledTime < nextWanderTime || !TryGetDesktopBounds(out Vector2 min, out Vector2 max))
@@ -320,7 +526,6 @@ namespace TakamatsuPet
             wanderDestination = desktopWaypoints[next];
             currentWaypoint = next;
             wandering = true;
-            ModEntry.LogInfo("Pet wander target: " + wanderDestination);
         }
 
         private bool UseFallbackDesktopBounds(out Vector2 min, out Vector2 max)

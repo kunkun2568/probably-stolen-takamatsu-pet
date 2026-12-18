@@ -89,15 +89,29 @@ for name in ("resident_rest", "resident_outside"):
 check("old four-direction assets gone",
       not any(f.startswith(("walk_front_", "walk_back_", "walk_side_")) or f in ("pet_back.png", "pet_side.png") for f in shipped))
 check("dark outline survives matting (front stand)", outline_ratio() > 0.5)
+for _n in ("idle_left", "idle_right", "idle_left_blink", "idle_right_blink", "pet_sit", "pet_sit_blink", "pet_sit_b", "pet_sit_b_blink", "pet_fall", "pet_fall_01", "pet_land", "pet_climb", "pet_climb_02", "pet_mantle"):
+    check(f"new animation sprite {_n} is 256x256", _n + ".png" in shipped and Image.open(ITEMS / f"{_n}.png").size == (256, 256))
+_newsrc = code_all(["PetController.cs", "PetController.Animation.cs"])
+check("new animation sprites are loaded and wired in UpdateSprite", all(s in _newsrc for s in ("spriteIdleLeft", "spriteIdleRight", "spriteIdleLeftBlink", "spriteIdleRightBlink", "spriteSit", "spriteSitBlink", "spriteSitB", "spriteSitBBlink", "spriteFall", "spriteFall2", "spriteLand", "spriteClimb", "spriteClimb2", "spriteMantle")) and 'LoadSprite(mod, "pet_climb")' in _newsrc)
+def _new_art_hole(n):
+    _a = np.asarray(Image.open(ITEMS / (n + ".png")).convert("RGBA"))[..., 3] < 128
+    _l, _k = ndimage.label(_a)
+    if not _k:
+        return 0
+    _bd = set(np.unique(np.concatenate([_l[0], _l[-1], _l[:, 0], _l[:, -1]])))
+    return max([int((_l == _i).sum()) for _i in range(1, _k + 1) if _i not in _bd] or [0])
+
+check("new animation art has no enclosed transparent holes", all(_new_art_hole(_n) <= 10 for _n in ("idle_left", "idle_right", "idle_left_blink", "idle_right_blink", "pet_sit", "pet_sit_blink", "pet_sit_b", "pet_sit_b_blink", "pet_fall", "pet_fall_01", "pet_land", "pet_climb", "pet_climb_02", "pet_mantle")))
+
 
 # ---------------------------------------------------------------- movement
 pet = code_all(["PetController.cs", "PetController.Bubble.cs", "PetController.Animation.cs",
-                "PetController.Report.cs", "PetController.Input.cs", "PetController.Movement.cs"])
+                "PetController.Report.cs", "PetController.Input.cs", "PetController.Movement.cs", "PetController.Space.cs"])
 check("eight sectors ordered by angle",
       "private enum Facing { Right = 0, UpRight = 1, Up = 2, UpLeft = 3, Left = 4, DownLeft = 5, Down = 6, DownRight = 7 }" in pet)
 check("facing from atan2 sector", "facing = Sector(movement);" in pet and "Mathf.Atan2(direction.y, direction.x)" in pet)
 check("walk plays the sector cycle", "cycle[(int)walkCyclePos % cycle.Length]" in pet and "walks[sector]" in pet)
-check("idle uses the sector standing picture", "stands[sector]" in pet)
+check("walk cycle stays per sector; stopped idle uses flat front stand", "walks[sector]" in pet and "stands[(int)Facing.Down]" in pet)
 check("cycle rate follows speed and is clamped", "Mathf.Clamp(speed / (StepLength * 2f), MinCycleRate, MaxCycleRate)" in pet)
 check("body never rotated or shifted by the walk", "body.localRotation = Quaternion.identity;" in pet and "body.anchoredPosition = Vector2.zero;" in pet)
 check("no runtime mirroring left", "shownMirrored" not in pet)
@@ -105,6 +119,9 @@ check("F7 experiment removed", not (ROOT / "src" / "MovementExperiment.cs").exis
 check("ANIM debug label removed", "animationLabel" not in pet)
 check("roaming 60 / working 480", "WanderSpeed = 60f" in pet and "WorkSpeed = 480f" in pet)
 check("after a report the pet walks back to its desk position", "destination = wandering ? wanderDestination : desktopPosition;" in pet)
+mv = code("PetController.Movement.cs")
+check("desktop bounds use the negotiation counter windows (front + back)", "backInvWindow.rectTransform" in mv and "frontInvWindow.rectTransform" in mv and "backInvinvElement.inner" in mv)
+check("desktop bounds no longer use the 24x10 storage grid as the desk", "invElement.rectTransform" not in mv and "invWindow.rectTransform" not in mv)
 
 # ---------------------------------------------------------------- pointing
 check("old clamped target offset is gone", "TargetPosition(" not in pet and "new Vector2(-110f, -10f)" not in pet)
@@ -112,7 +129,7 @@ spot_body = pet.split("private bool TryGetStandingSpot")[1].split("private float
 check("standing spot is chosen among four candidates and is not clamped to the desk panel",
       "? (approachFromLeft ?" in spot_body and "front : behind" in spot_body and "ClampDesktopPosition" not in spot_body)
 check("spot avoids other goods on the counter", "CoveredArea(candidate)" in pet and "GetCountersItems" in pet)
-check("pet turns to the item once it stands", "else if (pointing)" in pet and "FaceItem();" in pet)
+check("pet turns to the item once it stands", "if (pointing)" in pet and "FaceItem();" in pet)
 check("pointing shows the dedicated point pose, not the front talking pose",
       "UpdateSprite(walking, !dragging && !walking && busy && !pointing, pointing);" in pet
       and "facing == Facing.Left ? spritePointSide : spritePointFront" in pet)
@@ -212,6 +229,11 @@ check("voice plays on the mod's own 2D source", "root.AddComponent<AudioSource>(
 check("clips sit in a subfolder the game's loader does not scan", '"Sounds", FolderName' in voice and 'FolderName = "voice"' in voice)
 check("without a dictionary nothing is spoken", "if (!File.Exists(path))" in voice and "Voice library: no clips installed" in voice
       and "if (dictionary == null)" in voice.split("internal static VoiceLine Compose(string text)")[1])
+# 0.19.4: punctuation-only TTS fragments (。 ， ：) were read aloud at bubble ends/middles.
+_v = json.loads(io.open(ROOT / "assets" / "Sounds" / "voice" / "voice.json", encoding="utf-8").read())["clips"]
+_p = [k for k in _v if k and all(c in "，。、：；！？…" for c in k)]
+check("voice dictionary has only the intended …… punctuation clip", _p == ["……"])
+check("voice dictionary index is cached between bubbles", "EnsureIndex(dictionary);" in script and "ReferenceEquals(indexedDictionary, dictionary)" in script)
 check("a number is matched whole or not at all", "Count.Match(source, index)" in script)
 check("counts are handled before the longest-entry search", script.index("Count.Match(source, index)") < script.index("for (int length = Math.Min(longest"))
 check("a whole pool entry beats any word inside it", "for (int length = Math.Min(longest, source.Length - index)" in script)
@@ -225,6 +247,8 @@ check("only 16-bit PCM clips are accepted", "bits != 16" in voice)
 
 # ---------------------------------------------------------------- voice: tokenizer run for real
 tts = tool("voice_tts.py")
+_f = tts.fragments("当前报价 {current}，应改为 {correct}。")
+check("voice fragment planner drops bare punctuation", "。" not in _f and "，" not in _f and "：" not in _f and tts.fragments("……") == ["……"])
 pools = {}
 for folder in [tts.TEXT] + sorted(p for p in (tts.TEXT / "characters").glob("*") if p.is_dir()):
     for name in tts.FILES:
@@ -309,7 +333,17 @@ os.unlink(cases_path)
 
 # ---------------------------------------------------------------- dialogue batch 0.17.0
 composer = code("DialogueComposer.cs")
+check("meme verdict replaces the fixed signature (no repeated 一眼丁真)", 'string verdictText = meme ?? VerdictSentence' in composer and 'AddInsert(inserts, meme)' not in composer)
 engine = code("AppraisalEngine.cs")
+check("2.5D drop uses falling travel state with gravity", "BeginDropFall" in pet and "TravelMode.Falling" in pet and "FallGravity" in pet and "UpdateTravel(deltaTime)" in pet)
+check("floor landing walks to desk edge then climbs", "StartFloorReturn" in pet and "TravelMode.Climbing" in pet and "ClimbSpeed" in pet and "travelInteriorX" in pet)
+check("stopped idle uses the flat-footed front stand", "stands[(int)Facing.Down]" in pet)
+check("no fake wobble/squash animation remains", "Sin(Time.unscaledTime * 14f)" not in pet and "Sin(Time.unscaledTime * 9f)" not in pet and "landSquashUntil - Time.unscaledTime" not in code("PetController.Movement.cs"))
+check("real two-frame falling cycle is wired", "spriteFall2" in pet and "spriteFall : spriteFall2" in pet)
+check("walk tail->idle transition and blink frames are wired", "stopTailUntil" in pet and "BlinkOr(spriteIdleLeft, spriteIdleLeftBlink)" in pet and "BlinkOr(spriteSit, spriteSitBlink)" in pet)
+check("climb now uses two climbing frames", "spriteClimb : spriteClimb2" in pet)
+check("both sitting variants are wired and chosen per sit episode", "spriteSitB" in pet and "sitVariant = wanderRandom.Next(2)" in pet and "sitVariant == 0" in pet)
+check("a destroyed older pet does not clear a newer pet's voice source", "if (Active != this)" in pet and "VoiceRuntime.BindPet(null);" in pet)
 check("fake verdict always carries the signature sentence", '"一眼丁真，鉴定为：" + phrase.TrimEnd' in composer and 'Pick("signature.fake")' in composer)
 check("genuine carries the signature sentence probabilistically", 'verdict == Verdict.Genuine && random.NextDouble() < 0.5' in composer)
 check("signature phrases are four-character phrases, not whole sentences", all(len(x) <= 6 and not x.endswith("。") for x in json.loads(io.open(ROOT / "assets" / "Text" / "common.json", encoding="utf-8").read())["pools"]["signature.fake"]))

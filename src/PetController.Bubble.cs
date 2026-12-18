@@ -64,7 +64,7 @@ namespace TakamatsuPet
             Vector2 preferred = bubbleText.GetPreferredValues();
             float width = Mathf.Clamp(preferred.x + 28f, 180f, 420f);
             bubbleRect.sizeDelta = new Vector2(width, 40f);
-            float height = Mathf.Clamp(bubbleText.GetPreferredValues().y + 20f, 48f, 220f);
+            float height = Mathf.Clamp(preferred.y + 20f, 48f, 220f);
             bubbleRect.sizeDelta = new Vector2(width, height);
         }
 

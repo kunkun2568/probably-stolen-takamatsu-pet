@@ -70,6 +70,7 @@ namespace TakamatsuPet
             {
                 return;
             }
+            CancelTravel();
             int skipped = summary.Entries.Count(e => e.Verdict == Verdict.NotApplicable);
             List<AppraisalEntry> skippedEntries = summary.Entries.Where(e => e.Verdict == Verdict.NotApplicable).ToList();
             summary.Entries = summary.Entries.Where(e => e.Verdict != Verdict.NotApplicable).ToList();

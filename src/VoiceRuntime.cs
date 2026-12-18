@@ -120,14 +120,21 @@ namespace TakamatsuPet
             gap = index < line.Gaps.Count ? line.Gaps[index] : 0f;
         }
 
+        // The game's mod scanner only allows coroutines started on the calling component itself
+        // (StartCoroutine with ldarg.0 as its receiver), so the static entry points delegate to
+        // these instance methods instead of calling runtime.StartCoroutine from static code.
         internal static void RunAfterSound(Action action)
         {
-            VoiceRuntime runtime = EnsureHost();
-            if (runtime.waiting != null)
+            EnsureHost().RunAfterSoundOnHost(action);
+        }
+
+        private void RunAfterSoundOnHost(Action action)
+        {
+            if (waiting != null)
             {
-                runtime.StopCoroutine(runtime.waiting);
+                StopCoroutine(waiting);
             }
-            runtime.waiting = runtime.StartCoroutine(runtime.WaitRoutine(action));
+            waiting = StartCoroutine(WaitRoutine(action));
         }
 
         internal static void PlayAdoption(AudioClip clip)
@@ -136,27 +143,35 @@ namespace TakamatsuPet
             {
                 return;
             }
-            VoiceRuntime runtime = EnsureHost();
-            ApplyMixer(runtime.ambient);
-            runtime.ambient.Stop();
-            runtime.ambient.clip = clip;
-            runtime.ambient.Play();
-            if (runtime.adoption != null)
+            EnsureHost().PlayAdoptionOnHost(clip);
+        }
+
+        private void PlayAdoptionOnHost(AudioClip clip)
+        {
+            ApplyMixer(ambient);
+            ambient.Stop();
+            ambient.clip = clip;
+            ambient.Play();
+            if (adoption != null)
             {
-                runtime.StopCoroutine(runtime.adoption);
+                StopCoroutine(adoption);
             }
-            runtime.adoption = runtime.StartCoroutine(runtime.AdoptionRoutine());
+            adoption = StartCoroutine(AdoptionRoutine());
             ModEntry.LogInfo($"Adoption line played, length={clip.length:0.00}s");
         }
 
         internal static void DismissVisitorIn(float seconds, string expectedText)
         {
-            VoiceRuntime runtime = EnsureHost();
-            if (runtime.adoption != null)
+            EnsureHost().DismissVisitorInOnHost(seconds, expectedText);
+        }
+
+        private void DismissVisitorInOnHost(float seconds, string expectedText)
+        {
+            if (adoption != null)
             {
-                runtime.StopCoroutine(runtime.adoption);
+                StopCoroutine(adoption);
             }
-            runtime.adoption = runtime.StartCoroutine(runtime.DismissRoutine(seconds, expectedText));
+            adoption = StartCoroutine(DismissRoutine(seconds, expectedText));
         }
 
         private static VoiceRuntime EnsureHost()

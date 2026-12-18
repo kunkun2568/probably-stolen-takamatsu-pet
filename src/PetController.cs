@@ -44,6 +44,21 @@ namespace TakamatsuPet
         internal static PetController Active { get; private set; }
         private ModLog log;
         private Sprite spriteDrag, spriteTalk, spriteCheer, spritePointFront, spritePointSide;
+        private Sprite spriteIdleLeft, spriteIdleRight, spriteSit, spriteFall, spriteFall2, spriteLand, spriteClimb, spriteMantle;
+        private float idleSeconds;
+        private Sprite spriteIdleLeftBlink, spriteIdleRightBlink, spriteSitBlink, spriteClimb2;
+        private Sprite spriteSitB, spriteSitBBlink;
+        private int sitVariant;
+        private Component anchorPhone;
+        private StoreDismissButton anchorDismiss;
+        private bool anchorBoundsLogged;
+        private bool tooltipProbeLogged;
+        private float nextPhoneProbeTime;
+        private bool wasWalking;
+        private int lastWalkFrame;
+        private float stopTailUntil;
+        private int tailSector;
+        private int tailFrame;
         private Sprite[] wakeFrames, nodFrames, shakeFrames;
         private Sprite[] actionFrames;
         private float actionStarted, actionFrameTime, actionDuration;
@@ -54,6 +69,7 @@ namespace TakamatsuPet
         private RectTransform body;
         private RectTransform rect;
         private RectTransform canvasRect;
+        private Canvas ownerCanvas;
         private GameObject bubble;
         private RectTransform bubbleRect;
         private TMP_Text bubbleText;
@@ -89,6 +105,9 @@ namespace TakamatsuPet
         private bool hasDesktopBounds;
         private bool desktopFailureLogged;
         private Vector2 desktopMin;
+        private Vector2[] desktopZonesMin = new Vector2[0];
+        private Vector2[] desktopZonesMax = new Vector2[0];
+        private int desktopZoneIndex = -1;
         private Vector2 desktopMax;
         private bool dragging;
         private Vector2 dragMouseStart;
@@ -115,7 +134,7 @@ namespace TakamatsuPet
                 PetController pet = Active;
                 return pet != null
                     && pet.gameObject.activeSelf
-                    && (pet.dragging || ContainsScreenPoint(pet.rect, Input.mousePosition));
+                    && (pet.dragging || pet.ContainsPetScreenPoint(Input.mousePosition));
             }
         }
 
@@ -146,6 +165,12 @@ namespace TakamatsuPet
 
             Sprite drag = LoadSprite(mod, "pet_drag"), talk = LoadSprite(mod, "pet_talk"), cheer = LoadSprite(mod, "pet_cheer");
             Sprite pointFront = LoadSprite(mod, "pet_point_front"), pointSide = LoadSprite(mod, "pet_point_side");
+            Sprite idleLeft = LoadSprite(mod, "idle_left"), idleRight = LoadSprite(mod, "idle_right");
+            Sprite sit = LoadSprite(mod, "pet_sit"), fall = LoadSprite(mod, "pet_fall"), fall2 = LoadSprite(mod, "pet_fall_01"), land = LoadSprite(mod, "pet_land");
+            Sprite climb = LoadSprite(mod, "pet_climb"), mantle = LoadSprite(mod, "pet_mantle");
+            Sprite idleLeftBlink = LoadSprite(mod, "idle_left_blink"), idleRightBlink = LoadSprite(mod, "idle_right_blink");
+            Sprite sitBlink = LoadSprite(mod, "pet_sit_blink"), climb2 = LoadSprite(mod, "pet_climb_02");
+            Sprite sitB = LoadSprite(mod, "pet_sit_b"), sitBBlink = LoadSprite(mod, "pet_sit_b_blink");
             Sprite[] wake = { LoadSprite(mod, "pet_wake_00"), LoadSprite(mod, "pet_wake_01"), LoadSprite(mod, "pet_wake_02") };
             Sprite[] shake = { LoadSprite(mod, "pet_shake_left"), LoadSprite(mod, "pet_shake_right") };
             Sprite[] stands = new Sprite[8];
@@ -198,6 +223,20 @@ namespace TakamatsuPet
             controller.spriteCheer = cheer;
             controller.spritePointFront = pointFront;
             controller.spritePointSide = pointSide;
+            controller.spriteIdleLeft = idleLeft;
+            controller.spriteIdleRight = idleRight;
+            controller.spriteSit = sit;
+            controller.spriteFall = fall;
+            controller.spriteFall2 = fall2;
+            controller.spriteLand = land;
+            controller.spriteClimb = climb;
+            controller.spriteMantle = mantle;
+            controller.spriteIdleLeftBlink = idleLeftBlink;
+            controller.spriteIdleRightBlink = idleRightBlink;
+            controller.spriteSitBlink = sitBlink;
+            controller.spriteSitB = sitB;
+            controller.spriteSitBBlink = sitBBlink;
+            controller.spriteClimb2 = climb2;
             controller.wakeFrames = wake;
             controller.shakeFrames = shake;
             controller.nodFrames = new[] { LoadSprite(mod, "pet_nod_down"), stands[(int)Facing.Down] };
@@ -210,6 +249,7 @@ namespace TakamatsuPet
             controller.body = bodyRect;
             controller.rect = petRect;
             controller.canvasRect = root.transform as RectTransform;
+            controller.ownerCanvas = canvas;
             controller.highlight = ItemHighlight.Create(root);
             AudioSource speaker = root.AddComponent<AudioSource>();
             speaker.playOnAwake = false;
@@ -398,14 +438,21 @@ namespace TakamatsuPet
                     {
                         destination = spot;
                     }
+                    rect.anchoredPosition = Vector2.MoveTowards(before, destination, speed * deltaTime);
+                }
+                else if (Traveling)
+                {
+                    UpdateTravel(deltaTime);
+                    speed = travel == TravelMode.Falling ? 0f
+                        : travel == TravelMode.Climbing ? ClimbSpeed : FloorSpeed;
                 }
                 else
                 {
                     UpdateWander();
                     destination = wandering ? wanderDestination : desktopPosition;
                     speed = WanderSpeed;
+                    rect.anchoredPosition = Vector2.MoveTowards(before, destination, speed * deltaTime);
                 }
-                rect.anchoredPosition = Vector2.MoveTowards(before, destination, speed * deltaTime);
             }
             Vector2 movement = rect.anchoredPosition - before;
             bool walking = !dragging && movement.sqrMagnitude > 0.01f;
@@ -413,10 +460,22 @@ namespace TakamatsuPet
             if (walking)
             {
                 facing = Sector(movement);
+                lastWalkFrame = (int)walkCyclePos % walks[(int)facing].Length;
+                wasWalking = true;
             }
-            else if (pointing)
+            else
             {
-                FaceItem();                                // look at whatever is being talked about
+                if (wasWalking)
+                {
+                    wasWalking = false;
+                    stopTailUntil = Time.unscaledTime + 0.12f;
+                    tailSector = (int)facing;
+                    tailFrame = lastWalkFrame;
+                }
+                if (pointing)
+                {
+                    FaceItem();                            // look at whatever is being talked about
+                }
             }
             if (pointing)
             {
@@ -424,6 +483,9 @@ namespace TakamatsuPet
             }
             bool busy = pointing || interactionUntil > Time.unscaledTime || reportActive
                 || passiveBubbleUntil > Time.unscaledTime;
+            if (walking || dragging || busy || Traveling) idleSeconds = 0f;
+            else idleSeconds += deltaTime;
+            if (idleSeconds >= 3f && idleSeconds < 3f + deltaTime) sitVariant = wanderRandom.Next(2);
             string nextAnimation = dragging
                 ? "drag"
                 : pointing
@@ -503,10 +565,11 @@ namespace TakamatsuPet
 
         private void OnDestroy()
         {
-            if (Active == this)
+            if (Active != this)
             {
-                Active = null;
+                return;      // a newer pet already owns the static voice source
             }
+            Active = null;
             VoiceRuntime.Stop();
             VoiceRuntime.BindPet(null);
         }

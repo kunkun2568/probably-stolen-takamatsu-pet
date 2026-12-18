@@ -26,21 +26,23 @@ namespace TakamatsuPet
         private static readonly Regex Space = new Regex(@"\s+", RegexOptions.Compiled);
         private static readonly char[] Stops = { '。', '！', '？', '，', '：', '；', '、', '…' };
 
-        internal static List<Cue> Plan(string text, IDictionary<string, string> dictionary, Action<string> onMissing = null)
-        {
-            var cues = new List<Cue>();
-            if (string.IsNullOrEmpty(text) || dictionary == null || dictionary.Count == 0)
-            {
-                return cues;
-            }
+        private static IDictionary<string, string> indexedDictionary;
+        private static Dictionary<string, string> indexedKeys;
+        private static List<KeyValuePair<string, string>> indexedFallback;
+        private static int indexedLongest;
 
-            // The bubble inserts spaces around lead/tail blocks, and the summary splitter joins two
-            // halves of one pool entry with a space. Matching is done on a compact copy so a space
-            // can never break a whole-entry clip ("他卖的这批货都没问题， 可以继续。").
+        // The only dictionary is the mod's own voice.json; indexing its 800+ keys (compacting them,
+        // trimming punctuation, sorting fallbacks) used to happen for every single bubble. Keep the
+        // last index while the dictionary instance is unchanged.
+        private static void EnsureIndex(IDictionary<string, string> dictionary)
+        {
+            if (ReferenceEquals(indexedDictionary, dictionary))
+            {
+                return;
+            }
             var keys = new Dictionary<string, string>(StringComparer.Ordinal);
             var fallback = new List<KeyValuePair<string, string>>();
             int longest = 0;
-            int longestFallback = 0;
             foreach (string key in dictionary.Keys)
             {
                 string compact = Compact(key);
@@ -54,15 +56,32 @@ namespace TakamatsuPet
                 if (trimmed.Length >= 2 && trimmed != compact)
                 {
                     fallback.Add(new KeyValuePair<string, string>(trimmed, key));
-                    longestFallback = Math.Max(longestFallback, trimmed.Length);
                 }
             }
-            fallback.Sort((a, b) =>
+            fallback.Sort((x, y) =>
             {
-                int length = b.Key.Length.CompareTo(a.Key.Length);
-                return length != 0 ? length : string.CompareOrdinal(a.Key, b.Key);
+                int length = y.Key.Length.CompareTo(x.Key.Length);
+                return length != 0 ? length : string.CompareOrdinal(x.Key, y.Key);
             });
+            indexedKeys = keys;
+            indexedFallback = fallback;
+            indexedLongest = longest;
+            indexedDictionary = dictionary;
+        }
 
+        internal static List<Cue> Plan(string text, IDictionary<string, string> dictionary, Action<string> onMissing = null)
+        {
+            var cues = new List<Cue>();
+            if (string.IsNullOrEmpty(text) || dictionary == null || dictionary.Count == 0)
+            {
+                return cues;
+            }
+
+            EnsureIndex(dictionary);
+
+            var keys = indexedKeys;
+            var fallback = indexedFallback;
+            int longest = indexedLongest;
             string source = Compact(text);
             float pending = 0f;
             int index = 0;
