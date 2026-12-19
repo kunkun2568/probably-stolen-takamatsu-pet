@@ -77,7 +77,7 @@ THIRD_PARTY.md          第三方素材声明
 
 ## 许可
 
-除另有说明外，本仓库的代码、文档和自制素材采用 MIT License（见 [LICENSE](LICENSE)）。游戏原版数据、角色和第三方素材不在本许可范围内，见 THIRD_PARTY.md。
+除另有说明外，本仓库的代码、文档和自制素材采用 MIT License（见 [LICENSE](LICENSE)）。游戏原版数据、角色、第三方素材不在本许可范围内，也不由本许可再授权；来源与权利说明见 [THIRD_PARTY.md](THIRD_PARTY.md)。
 
 ## 免责声明
 
