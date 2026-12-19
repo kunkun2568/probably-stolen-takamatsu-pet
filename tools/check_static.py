@@ -407,6 +407,22 @@ check("zip-derived persona entries are in scene pools", all(k in text("assets/Te
 check("catchphrases get a guaranteed slot so original audio is heard often", "Catchphrase()" in composer
       and 'Pick("catchphrase")' in composer and "catchphrase" in text("assets/Text/characters/takamatsu_penguin/common.json"))
 
+_nest_src = code("NestItemContent.cs")
+check("nest re-bind no longer resets cage size to 4", "SetInt(4)" not in _nest_src
+      and "ConfigureNest(nest, fresh: true)" in _nest_src
+      and "internal static void ConfigureNest(GameItem nest, bool fresh = false)" in _nest_src
+      and "NestItemContent.ConfigureNest(nest);" in code("NestService.cs"))
+check("nest size survives reload; 0.24.0 resets recover from max health",
+      'ReadTagInt("CAGE_SIZE_TAG")' in _nest_src
+      and 'ReadTagInt("CAGE_MAX_HEALTH_TAG")' in _nest_src
+      and 'ResolveCageSize(savedSize, nest.ReadTagInt("CAGE_MAX_HEALTH_TAG"))' in _nest_src
+      and "BaseCageSize = 4" in _nest_src and "MaxCageSize = 8" in _nest_src)
+check("nest food grid uses the resolved cage size", "foodGrid.SetShape(FoodWidth, cageSize)" in _nest_src
+      and "FoodHeight" not in _nest_src)
+check("nest value is initialised only for a fresh nest",
+      "nest.unitValue = 100L" not in _nest_src and "if (fresh)" in _nest_src
+      and "nest.unitValue = BaseNestValue;" in _nest_src)
+
 passed = sum(ok for _, ok in checks)
 lines = [("True | " if ok else "False | ") + name for name, ok in checks]
 lines.append(f"RESULT: {'PASS' if passed == len(checks) else 'FAIL'} ({passed}/{len(checks)} static regression {VERSION})")

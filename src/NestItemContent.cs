@@ -12,7 +12,12 @@ namespace TakamatsuPet
         internal const string GuideItemId = "hydroponic_guide";
         internal const string GuideTag = "TAKAMATSU_PENGUIN_GUIDE";
         internal const int FoodWidth = 10;
-        internal const int FoodHeight = 4;
+        internal const int BaseCageSize = 4;
+        internal const int MaxCageSize = 8;
+        private const int BaseCageMaxHealth = 100;
+        private const int CageMaxHealthPerUpgrade = 20;
+        private const long BaseNestValue = 100L;
+        private const long CageValuePerUpgrade = 40L;
 
         internal static GameItem CreateNest()
         {
@@ -22,11 +27,11 @@ namespace TakamatsuPet
                 ModEntry.LogError("The vanilla animal_cage proxy is unavailable.");
                 return null;
             }
-            ConfigureNest(nest);
+            ConfigureNest(nest, fresh: true);
             return nest;
         }
 
-        internal static void ConfigureNest(GameItem nest)
+        internal static void ConfigureNest(GameItem nest, bool fresh = false)
         {
             if (nest == null)
             {
@@ -38,14 +43,30 @@ namespace TakamatsuPet
             nest.name = "高松灯企鹅窝";
             nest.shortDescription = "双击打开。窝内有 2×3 企鹅居民、40 格食物栏和说明书；右键切换放出或回窝。";
             nest.flavorText = "窝在，鹅就在。";
-            nest.unitValue = 100L;
-            nest.unitBaseValue = 100L;
-            nest.lateUnitValue = 100L;
+            if (fresh)
+            {
+                nest.unitValue = BaseNestValue;
+                nest.unitBaseValue = BaseNestValue;
+                nest.lateUnitValue = BaseNestValue;
+            }
             nest.EnableTag(NestTag);
             nest.DisableTag(GeneralHelper.IMPORTANT_TAG);
+            int savedSize = nest.ReadTagInt("CAGE_SIZE_TAG");
+            int cageSize = ResolveCageSize(savedSize, nest.ReadTagInt("CAGE_MAX_HEALTH_TAG"));
+            if (cageSize > savedSize)
+            {
+                // 0.24.0 forced CAGE_SIZE_TAG back to 4 every time the nest was re-bound.
+                // Vanilla UpgradeSize adds +20 max health and +40 value per row, so an
+                // already-reset save can restore its paid rows without charging again.
+                long restoredValue = BaseNestValue + (cageSize - BaseCageSize) * CageValuePerUpgrade;
+                if (nest.unitValue < restoredValue)
+                {
+                    nest.unitValue = restoredValue;
+                }
+            }
             nest.ModifyTag("CAGE_SIZE_TAG", delegate(TagState state)
             {
-                state.Enable().SetInt(4);
+                state.Enable().SetInt(cageSize);
             });
             ModHelper.SetSource(nest, ModEntry.ModId, "高松灯企鹅桌宠");
 
@@ -57,7 +78,7 @@ namespace TakamatsuPet
                 ModEntry.LogError("The vanilla cage storage contract is incomplete.");
                 return;
             }
-            foodGrid.SetShape(FoodWidth, FoodHeight);
+            foodGrid.SetShape(FoodWidth, cageSize);
             foodGrid.mayInventoryAddItemFunc = (GameItem food, GameInventory _) =>
             {
                 bool allowed = IsAllowedFood(nest, food);
@@ -79,6 +100,16 @@ namespace TakamatsuPet
                 HungerService.OnNestToggled(item);
             };
             nest.Validate();
+        }
+
+        internal static int ResolveCageSize(int savedSize, int maxHealth)
+        {
+            int upgradesByHealth = Mathf.Clamp(
+                (maxHealth - BaseCageMaxHealth) / CageMaxHealthPerUpgrade,
+                0,
+                MaxCageSize - BaseCageSize);
+            int size = Mathf.Max(savedSize, BaseCageSize + upgradesByHealth);
+            return Mathf.Clamp(size, BaseCageSize, MaxCageSize);
         }
 
         internal static GameItem CreateGuide()
